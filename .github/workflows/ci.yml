@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Verify DatoCMS Marketplace bundle invariants
+        run: |
+          test -f dist/index.html
+          test -f docs/cover.png
+          test -f docs/preview.png
+          ! grep -E '(src|href)="/' dist/index.html
+          node -e '
+            const fs = require("fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            if (!pkg.name.startsWith("datocms-plugin-")) throw new Error("Invalid package name");
+            if (!Array.isArray(pkg.keywords) || !pkg.keywords.includes("datocms-plugin")) throw new Error("Missing datocms-plugin keyword");
+            for (const k of ["entryPoint", "coverImage", "previewImage"]) {
+              if (!fs.existsSync(pkg.datoCmsPlugin[k])) throw new Error("Missing " + pkg.datoCmsPlugin[k]);
+            }
+            console.log("DatoCMS Marketplace invariants OK:", pkg.name, pkg.version);
+          '
